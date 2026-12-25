@@ -233,7 +233,8 @@ def _base_item(kind, record, brief):
         'description': _public_text(record.description, 350) if brief else record.description,
         'price': _text_number(record.price),
         'price_unit': getattr(record.price_unit, 'value', None),
-        'currency': None,  # the catalogue stores no currency yet
+        # Tour cards quote the base rate in USD. Other services need their own source.
+        'currency': 'USD' if kind == 'tour' else None,
     }
 
 

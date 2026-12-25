@@ -73,12 +73,16 @@ class PriceEvidence:
     def __init__(self):
         self.prices = set()
         self.offers = {}
+        self.tour_titles = {}
 
     def add(self, result):
         if isinstance(result, list):
             for item in result:
                 self.add(item)
         elif isinstance(result, dict):
+            title = result.get('title')
+            if result.get('kind') == 'tour' and isinstance(title, str) and title.strip():
+                self.tour_titles[title[:160]] = None
             if 'price' in result and (amount := _amount(result['price'])) is not None:
                 currency = _currency(result.get('currency'))
                 self.prices.add((amount, currency))
@@ -108,6 +112,8 @@ class PriceEvidence:
         )
 
     def fallback(self, language):
+        if not self.offers and self.tour_titles:
+            return '\n'.join(f'• {title}' for title in list(self.tour_titles)[:3])
         if not self.offers:
             return PRICE_UNAVAILABLE.get(language, PRICE_UNAVAILABLE['ru'])
         unknown = {
@@ -124,6 +130,7 @@ class PriceEvidence:
 
 
 PRICE_RECHECK = (
+    'Если клиент просил примеры без цены, перечисли найденные названия без сумм. '
     'Цена или валюта в черновике не подтверждена настоящими Tools. '
     'Не цитируй черновик и цены из сообщения клиента. Сам вызови search_catalogue '
     'или get_catalogue_item и ответь только по их результату. '

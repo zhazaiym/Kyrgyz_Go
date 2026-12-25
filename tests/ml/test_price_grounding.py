@@ -266,3 +266,65 @@ def test_reply_with_numbers_keeps_streaming_sentence_by_sentence(monkeypatch):
     assert answer == listener.visible() == 'Иссык-Куль летом тёплый. Возьмите 2 куртки. Даты?'
     assert ('reset', None) not in listener.events
     assert [kind for kind, _ in listener.events].count('delta') >= 3
+
+
+def test_tour_card_currency_and_empty_inclusions():
+    from ML.tools import _tour_item
+
+    tour = SimpleNamespace(
+        id=48,
+        title='Ала-Арча',
+        description='Пикник',
+        price=65,
+        price_unit=SimpleNamespace(value='per_person'),
+        country=None,
+        duration_days=1,
+        min_people=1,
+        max_people=12,
+        included=[],
+        excluded=[],
+        programs=[],
+    )
+    for brief in (True, False):
+        item = _tour_item(tour, brief=brief)
+        assert item['currency'] == 'USD'
+        assert item['price_unit'] == 'per_person'
+        assert item.get('included') == (None if brief else [])
+
+
+def test_unpriced_tour_list_keeps_verified_names():
+    from ML.price_grounding import PriceEvidence
+
+    evidence = PriceEvidence()
+    evidence.add(
+        {
+            'items': [
+                {'kind': 'tour', 'title': title, 'price': None}
+                for title in ['Ала-Арча', 'Сон-Куль', 'Кель-Суу', 'Бурана']
+            ]
+        }
+    )
+    assert evidence.fallback('ru') == '• Ала-Арча\n• Сон-Куль\n• Кель-Суу'
+    assert not evidence.accepts('Цена 65 USD.')
+
+
+def test_catalogue_draft_is_never_displayed_before_price_retry(monkeypatch):
+    call = {'name': 'search_catalogue', 'args': {}, 'id': 'list', 'type': 'tool_call'}
+    agent = runtime(
+        monkeypatch,
+        [
+            [AIMessageChunk(content='', tool_calls=[call])],
+            [AIMessageChunk(content='Черновик: цена 999 USD.')],
+            [AIMessageChunk(content='Ала-Арча — 65 USD.')],
+        ],
+    )
+    item = {'kind': 'tour', 'id': 48, 'title': 'Ала-Арча', 'price': '65', 'currency': 'USD'}
+    monkeypatch.setattr(
+        agent,
+        'tool_map',
+        {'search_catalogue': SimpleNamespace(invoke=lambda args: {'items': [item]})},
+    )
+    listener = Listener()
+    answer, _, _ = asyncio.run(agent.respond('Назови туры', {}, [], on_chunk=listener))
+    assert answer == listener.visible() == 'Ала-Арча — 65 USD.'
+    assert all('Черновик' not in text for kind, text in listener.events if kind == 'delta')

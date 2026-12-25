@@ -159,6 +159,8 @@ def test_common_daily_token_budget_stops_the_chat_until_the_next_day(client, mon
         send(other_session, other_identity, other_token, 'third')
     assert refused.value.code == 'ai_rate_limit'
     assert 'Лимит AI' in refused.value.message
+    assert 'До обновления лимита' in refused.value.message
+    assert refused.value.message.endswith(' мин.')
     assert calls == ['first', 'second']  # the model was not called
     with SessionLocal() as db:
         assert db.query(ChatMessage).filter_by(session_id=other_session, role='user').count() == 0

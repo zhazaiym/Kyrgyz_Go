@@ -546,7 +546,10 @@ async def _consult(message, known, history, on_chunk, image, today):
     # A photo turn may need several searches before reading the matching item.
     for _ in range(7 if image is not None else 5):
         visible_parts = []
-        release = _Release(on_chunk, prices, budget_context) if live else None
+        # After catalogue lookup a price check can replace the entire draft.
+        # Keep it private until verified, including text preceding the first digit.
+        buffered = bool(found) or price_retry
+        release = _Release(on_chunk, prices, budget_context) if live and not buffered else None
 
         async def emit(text, parts=visible_parts, release=release):
             if text:
@@ -580,8 +583,11 @@ async def _consult(message, known, history, on_chunk, image, today):
                 msgs.pop()  # the rejected draft must not become conversation history
                 msgs.append(SystemMessage(content=PRICE_RECHECK))
                 continue
-            if live:
+            if release is not None:
                 await release.finish()
+            elif live:
+                for part in visible_parts:
+                    await on_chunk(part)
             return visible_parts, found
         if live:
             await on_chunk.reset()  # text before a tool call is a preamble, not the answer

@@ -205,7 +205,10 @@ def enforce_ai_budget(client_id, network=None):
     limits = _ai_budgets(client_id, network)
     spent = consume_rate_limits([(*limit, 0) for limit in limits])
     if spent[-1][0] >= limits[-1][2]:
-        raise AIError('ai_rate_limit', 'The daily AI token budget is spent')
+        retry_minutes = (spent[-1][1] + 59) // 60
+        error = AIError('ai_rate_limit', 'The daily AI token budget is spent')
+        error.message = f'Лимит AI на сегодня исчерпан. До обновления лимита — {retry_minutes} мин.'
+        raise error
     for limit, (count, retry) in zip(limits, spent, strict=True):
         if count >= limit[2]:
             _limited(retry)
