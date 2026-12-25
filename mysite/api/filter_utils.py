@@ -2,6 +2,7 @@ from fastapi import Query
 from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.orm import selectinload
 
+from ML.catalogue_text import normalize_search_text, normalized_sql
 from mysite.database.models import Tour, TourTranslation
 from mysite.translations.content import CONTENT_FIELDS
 from mysite.translations.source import TOUR_TRANSLATION_FIELDS
@@ -121,6 +122,12 @@ def filtered_list(db, model, filters, pagination, active_only=False, lang='ru'):
                 _display_field(model, field, lang).ilike(f'%{escaped}%', escape='\\')
                 for field in fields
             ]
+
+            if model is Tour:
+                term = normalize_search_text(search)
+                if term and all(char.isalnum() for char in term):
+                    title = _display_field(Tour, 'title', lang)
+                    expressions.append(normalized_sql(title).contains(term))
 
             if expressions:
                 query = query.filter(or_(*expressions))

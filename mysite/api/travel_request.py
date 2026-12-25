@@ -28,6 +28,7 @@ class TravelRequestCreate(BaseModel):
 
     selection_id: int = Field(gt=0)
     travel_date: date
+    end_date: date | None = None
     travelers_count: int = Field(gt=0, le=MAX_TRAVELERS)
     phone: Phone = Field(min_length=7, max_length=25)
     message: str | None = Field(default=None, max_length=2000)
@@ -76,6 +77,14 @@ def create_travel_request(
         validate_travelers_count(data.travelers_count, tour)
     except ValueError as exc:
         raise HTTPException(422, error_detail('invalid_travelers_count')) from exc
+    duration = tour.duration_days if tour else None
+    if data.end_date is not None:
+        days = (data.end_date - data.travel_date).days
+        # A hotel needs at least one night. Same-day car hire costs one day.
+        if days < 0 or (selection.hotel_id is not None and days == 0):
+            raise HTTPException(422, detail=error_detail('invalid_travel_date'))
+        if tour is None:
+            duration = max(days, 1)
     request = TravelRequest(
         client_id=client.id,
         selection_id=selection.id,
@@ -83,7 +92,7 @@ def create_travel_request(
         phone=data.phone,
         email=client.email,
         travel_date=data.travel_date,
-        duration_days=tour.duration_days if tour else None,
+        duration_days=duration,
         travelers_count=data.travelers_count,
         destination=tour.title if tour else None,
         message=data.message,

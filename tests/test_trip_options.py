@@ -262,3 +262,80 @@ def test_other_clients_cannot_read_selection_steps(client, customer_headers, tri
         headers={'Authorization': 'Bearer ' + stranger['access_token']},
     )
     assert response.status_code == 404
+
+
+def test_nearby_only_requires_known_distance(client, trip):
+    for key in ('tour', 'tour_without_point'):
+        response = client.get(f'/tours/{trip[key]}/hotel-options/', params={'nearby_only': True})
+        assert response.status_code == 200
+        body = response.json()
+        if key == 'tour':
+            assert body['items'][0]['id'] == trip['near']
+            assert all(item['distance_km'] is not None for item in body['items'])
+        else:
+            assert body['basis'] == 'unknown'
+            assert body['items'] == []
+
+
+def test_driver_is_preserved_on_transport_cards(client, trip):
+    with SessionLocal() as db:
+        db.get(Transport, trip['van']).has_driver = False
+        db.get(Transport, trip['car']).has_driver = True
+        db.commit()
+    for key in ('car', 'van'):
+        detail = client.get(f'/transports/{trip[key]}/').json()
+        rows = client.get('/transports/', params={'search': detail['name']}).json()
+        card = next(row for row in rows if row['id'] == trip[key])
+        assert card['has_driver'] is detail['has_driver'] is (key == 'car')
+
+
+@pytest.mark.parametrize(
+    ('service', 'days', 'expected'),
+    [
+        ('near', -3, 422),
+        ('near', 0, 422),
+        ('near', 2, 201),
+        ('car', -3, 422),
+        ('car', 0, 201),
+        ('car', 3, 201),
+    ],
+)
+def test_service_end_dates(client, trip, customer_headers, monkeypatch, service, days, expected):
+    from datetime import date, timedelta
+
+    from tests.test_client_travel_requests import request_payload
+
+    monkeypatch.setattr('mysite.api.travel_request.publish_new_request', lambda request_id: None)
+    field = 'hotel_id' if service == 'near' else 'transport_id'
+    selection = client.post(
+        '/travel-selections/', headers=customer_headers, json={field: trip[service]}
+    )
+    assert selection.status_code == 201
+    payload = request_payload(selection.json()['id'])
+    payload['end_date'] = (
+        date.fromisoformat(payload['travel_date']) + timedelta(days=days)
+    ).isoformat()
+    response = client.post('/travel-requests/', headers=customer_headers, json=payload)
+    assert response.status_code == expected, response.text
+    if expected == 201:
+        assert response.json()['duration_days'] == max(1, days)
+
+
+def test_tour_quote_uses_assistant_rates(client, trip, monkeypatch):
+    from ML import exchange
+
+    monkeypatch.setattr(
+        exchange,
+        'daily_rates',
+        lambda: {'rates': {'KGS': 87.452065, 'KZT': 458.741673}, 'time_last_update_unix': 900},
+    )
+    path = f'/tours/{trip["tour"]}/quote/'
+    response = client.get(path, params={'currencies': ['KGS', 'KZT'], 'people': 2})
+    assert response.status_code == 200, response.text
+    assert response.json()['approximate'] == [
+        {'currency': 'KGS', 'price': '17490.41'},
+        {'currency': 'KZT', 'price': '91748.33'},
+    ]
+    assert client.get(path, params={'people': 9}).status_code == 422
+    monkeypatch.setattr(exchange, 'daily_rates', lambda: None)
+    assert client.get(path).status_code == 503

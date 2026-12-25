@@ -34,6 +34,7 @@ class HotelCardSchema(CatalogueCardSchema):
 
 
 class TransportCardSchema(CatalogueCardSchema):
+    has_driver: bool
     name: str
     seats: int
 

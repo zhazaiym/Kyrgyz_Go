@@ -162,8 +162,11 @@ def card(option: Option, fields, lang: Language):
     return result
 
 
-def hotel_step(db: Session, tour: Tour, lang: Language, limit: int):
-    basis, options = hotel_options(db, tour)
+def hotel_step(db: Session, tour: Tour, lang: Language, limit: int, *, nearby_only=False):
+    if nearby_only and coordinates(tour) is None:
+        basis, options = 'unknown', []
+    else:
+        basis, options = hotel_options(db, tour)
     return {
         'step': 'hotel',
         'tour_id': tour.id,
@@ -206,9 +209,10 @@ def tour_hotel_options(
     tour_id: int,
     lang: Language = 'ru',
     limit: int = Query(default=10, ge=1, le=MAX_OPTIONS),
+    nearby_only: bool = False,
     db: Session = Depends(get_db),
 ):
-    return hotel_step(db, active_tour(db, tour_id), lang, limit)
+    return hotel_step(db, active_tour(db, tour_id), lang, limit, nearby_only=nearby_only)
 
 
 @trip_options_router.get('/{tour_id}/transport-options/')

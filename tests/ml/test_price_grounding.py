@@ -279,6 +279,7 @@ def test_tour_card_currency_and_empty_inclusions():
         price_unit=SimpleNamespace(value='per_person'),
         country=None,
         duration_days=1,
+        duration_nights=0,
         min_people=1,
         max_people=12,
         included=[],
@@ -288,6 +289,7 @@ def test_tour_card_currency_and_empty_inclusions():
     for brief in (True, False):
         item = _tour_item(tour, brief=brief)
         assert item['currency'] == 'USD'
+        assert item['duration_nights'] == 0
         assert item['price_unit'] == 'per_person'
         assert item.get('included') == (None if brief else [])
 

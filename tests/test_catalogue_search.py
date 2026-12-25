@@ -246,3 +246,24 @@ def test_public_catalogue_api_does_not_expose_search_keywords(client):
     response = client.get('/helicopter-tours/')
     assert response.status_code == 200
     assert 'секрет-кейворд' not in response.text
+
+
+@pytest.mark.parametrize(
+    ('title', 'query'),
+    [
+        ('Ала-Арча', 'Ала Арча'),
+        ('Иссык-Куль', 'ИССЫК КУЛЬ'),
+        ('Сон-Куль', 'Сон-Көл'),
+        ('Сон-Көл', 'сон куль'),
+        ('Кель-Суу', 'Кель–Суу'),
+    ],
+)
+def test_public_tour_search_understands_local_spelling(client, title, query):
+    with SessionLocalForApi() as db:
+        row = Tour(title=title + ': маршрут', price=100)
+        db.add(row)
+        db.commit()
+        identity = row.id
+    response = client.get('/tours/', params={'search': query})
+    assert response.status_code == 200
+    assert identity in {item['id'] for item in response.json()}

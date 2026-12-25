@@ -5,8 +5,10 @@ from fastapi_filter import FilterDepends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from ML.exchange import quote
 from mysite.api.errors import error_detail
 from mysite.api.filter_utils import Pagination, filtered_list
+from mysite.api.trip_options import active_tour
 from mysite.database.catalogue_schema import TourCardSchema
 from mysite.database.db import get_db
 from mysite.database.models import Tour, TourCategory
@@ -34,7 +36,8 @@ def get_localized_tour(
     result = schema.model_validate(tour_db).model_dump(mode='json')
 
     if detail:
-        result['programs'] = [localized(program, lang) for program in tour_db.programs]
+        days = sorted(tour_db.programs, key=lambda program: (program.day_number, program.id))
+        result['programs'] = [localized(program, lang) for program in days]
 
     if lang == 'ru':
         return result
@@ -109,6 +112,31 @@ def detail_tour(
         raise HTTPException(status_code=404, detail=error_detail('not_found'))
 
     return get_localized_tour(tour_db, lang, detail=True)
+
+
+@tour_router.get('/{tour_id}/quote/')
+def tour_quote(
+    tour_id: int,
+    currencies: list[str] = Query(default=['KGS', 'RUB', 'KZT'], min_length=1, max_length=20),
+    people: int = Query(default=1, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """Share the assistant's daily rates and rounding with the public tour card."""
+    tour = active_tour(db, tour_id)
+    tariff = {
+        'title': tour.title,
+        'price': tour.price,
+        'currency': 'USD',
+        'price_unit': tour.price_unit.value,
+        'min_people': tour.min_people,
+        'max_people': tour.max_people,
+    }
+    result = quote(tariff, currencies, people)
+    if result.get('error') == 'rates_unavailable':
+        raise HTTPException(503, detail=error_detail('service_unavailable'))
+    if 'error' in result:
+        raise HTTPException(422, detail=error_detail('invalid_request'))
+    return result
 
 
 @tour_router.get('/home/slides/')
