@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from threading import Lock
 
 import httpx

@@ -259,3 +259,20 @@ def test_mixed_case_demo_prefixes_are_not_published_by_ai_tools(company_database
         db.add_all([Tour(title='TeSt: Private demo', price=1), Tour(title='ТеСт: Пример', price=1)])
         db.commit()
     assert tools.search_catalogue.invoke({})['items'] == []
+
+
+@pytest.mark.parametrize('driver', [True, False])
+def test_assistant_receives_confirmed_vehicle_features(company_database, driver):
+    from mysite.database.models import Transport
+
+    sessions, _ = company_database
+    with sessions() as db:
+        db.add(
+            Transport(
+                name='Kia Carnival', seats=8, price=80, has_driver=driver, has_air_conditioner=True
+            )
+        )
+        db.commit()
+    vehicle = tools.list_active_transport.invoke({})[0]
+    assert vehicle['has_driver'] is driver
+    assert vehicle['has_air_conditioner'] is True

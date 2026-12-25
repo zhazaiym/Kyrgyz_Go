@@ -9,7 +9,8 @@ from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import joinedload, selectinload
 
-from ML.catalogue_text import normalize_search_text, normalized_sql as _normalized_sql
+from ML.catalogue_text import normalize_search_text
+from ML.catalogue_text import normalized_sql as _normalized_sql
 from ML.exchange import quote
 from ML.prompts import COMPANY_PROFILE
 from ML.runtime import SessionLocal, app
@@ -534,6 +535,8 @@ def list_active_transport() -> list[dict]:
                 'name': transport.name,
                 'description': _public_text(transport.description, 350),
                 'seats': transport.seats,
+                'has_driver': transport.has_driver,
+                'has_air_conditioner': transport.has_air_conditioner,
                 'price': str(transport.price) if transport.price is not None else None,
                 'price_unit': getattr(transport.price_unit, 'value', None),
                 'currency': None,

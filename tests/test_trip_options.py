@@ -319,6 +319,9 @@ def test_service_end_dates(client, trip, customer_headers, monkeypatch, service,
     assert response.status_code == expected, response.text
     if expected == 201:
         assert response.json()['duration_days'] == max(1, days)
+    else:
+        expected_code = 'invalid_checkout' if field == 'hotel_id' else 'invalid_rental_end'
+        assert response.json()['detail']['code'] == expected_code
 
 
 def test_tour_quote_uses_assistant_rates(client, trip, monkeypatch):

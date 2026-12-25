@@ -81,8 +81,15 @@ def create_travel_request(
     if data.end_date is not None:
         days = (data.end_date - data.travel_date).days
         # A hotel needs at least one night. Same-day car hire costs one day.
-        if days < 0 or (selection.hotel_id is not None and days == 0):
-            raise HTTPException(422, detail=error_detail('invalid_travel_date'))
+        if selection.hotel_id is not None and days <= 0:
+            raise HTTPException(422, detail=error_detail('invalid_checkout'))
+        if days < 0:
+            code = (
+                'invalid_rental_end'
+                if selection.transport_id is not None
+                else 'invalid_travel_date'
+            )
+            raise HTTPException(422, detail=error_detail(code))
         if tour is None:
             duration = max(days, 1)
     request = TravelRequest(
