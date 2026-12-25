@@ -4,7 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 _NUMBER = r'\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?'
-_CURRENCY = r'USD|EUR|KGS|RUB|GBP|CNY|доллар\w*|dollars?|сом\w*|евро|руб\w*|юан\w*|[$€£¥]'
+_CURRENCY = r'USD|EUR|KGS|RUB|GBP|CNY|KZT|UZS|тенге|сум(?:ов|ах|ы)?|₸|₽|доллар\w*|dollars?|сом\w*|евро|руб\w*|юан\w*|[$€£¥]'
 _MONEY = re.compile(
     rf'(?P<amount>{_NUMBER})\s*(?P<currency>{_CURRENCY})(?!\w)'
     rf'|(?P<prefix>{_CURRENCY})\s*(?P<prefixed>{_NUMBER})',
@@ -60,7 +60,9 @@ def _currency(value):
         'usd': ('usd', '$', 'доллар', 'dollar'),
         'eur': ('eur', '€', 'евро'),
         'kgs': ('kgs', 'сом'),
-        'rub': ('rub', 'руб'),
+        'rub': ('rub', 'руб', '₽'),
+        'kzt': ('kzt', 'тенге', '₸'),
+        'uzs': ('uzs', 'сум'),
         'gbp': ('gbp', '£'),
         'cny': ('cny', '¥', 'юан'),
     }.items():

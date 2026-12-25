@@ -10,6 +10,7 @@ from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import joinedload, selectinload
 
+from ML.exchange import quote
 from ML.prompts import COMPANY_PROFILE
 from ML.runtime import SessionLocal, app
 
@@ -647,7 +648,22 @@ def search_company_faq(question: str) -> list[dict]:
         ]
 
 
+@tool
+def convert_tour_price(tour_id: int, currencies: list[str], people: int = 1) -> dict:
+    """Convert a verified tour tariff into requested ISO 4217 currencies. Use the exact tour_id from search_catalogue and an explicit group size, default one. The server displays the calculation automatically."""
+    if tour_id <= 0 or not 1 <= people <= 10000 or not 1 <= len(currencies) <= 20:
+        return {'error': 'invalid_quote_request'}
+    tour = get_catalogue_item.invoke({'kind': 'tour', 'id': tour_id})
+    if 'error' in tour:
+        return tour
+    return quote(tour, currencies, people)
+
+
+convert_tour_price.handle_validation_error = _invalid_arguments
+
+
 READ_TOOLS = [
+    convert_tour_price,
     search_catalogue,
     get_catalogue_item,
     get_company_info,

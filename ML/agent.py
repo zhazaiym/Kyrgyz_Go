@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from ML.config import chat_setting
 from ML.context import extraction_context, recent_messages, text_content
 from ML.errors import PROVIDER_ERRORS, AIError, classify_error
+from ML.exchange import followup_currency, render_quote
 from ML.grounding import destination_is_trusted
 from ML.price_grounding import PRICE_RECHECK, PriceEvidence
 from ML.prompts import CONSULT_DATA, EXTRACT_DATA, EXTRACT_PROMPT, PHOTO_PROMPT, SYSTEM_PROMPT
@@ -451,7 +452,7 @@ async def _call_tool(call):
         _record_timing('tool', outcome, time.perf_counter() - started)
 
 
-async def _run_tools(calls, found, prices=None):
+async def _run_tools(calls, found, prices=None, quotes=None):
     """Tool messages of one round; catalogue records they returned are added to ``found``."""
     call_ids = [call.get('id') for call in calls]
     if any(not isinstance(value, str) or not value for value in call_ids) or len(
@@ -462,7 +463,20 @@ async def _run_tools(calls, found, prices=None):
     for call in calls:
         if not isinstance(call.get('args'), dict):
             raise AIError('ai_invalid_response')
-        result = await _call_tool(call)
+        if call.get('name') == 'convert_tour_price':
+            tour_id = call['args'].get('tour_id')
+            if type(tour_id) is not int or ('tour', tour_id) not in found:
+                result = {'error': 'Verify the tour with search_catalogue first'}
+            else:
+                result = await _call_tool(call)
+                if quotes is not None and (
+                    'approximate' in result or result.get('error') == 'rates_unavailable'
+                ):
+                    quotes[tour_id] = result
+                    # Only the server prints amounts. The model handles other questions.
+                    result = {'quote_appended': True, 'unavailable': result['unavailable']}
+        else:
+            result = await _call_tool(call)
         encoded = json.dumps(result, ensure_ascii=False, default=str)
         if len(encoded) > 16_000:
             encoded = json.dumps(
@@ -536,9 +550,23 @@ class _Release:
 async def _consult(message, known, history, on_chunk, image, today):
     """Pieces of the reply, written from the state before this message, and the records found."""
     live = callable(getattr(on_chunk, 'reset', None))
+    followup = followup_currency(message, known.get(SHOWN) or [], history) if not image else None
+    if followup:
+        item, code = followup
+        result = await _call_tool(
+            {'name': 'convert_tour_price', 'args': {'tour_id': item['id'], 'currencies': [code]}}
+        )
+        if result.get('title') == item['title'] and (
+            result.get('approximate') or result.get('error') == 'rates_unavailable'
+        ):
+            answer = render_quote(result, known.get('language'))
+            if live:
+                await on_chunk(answer)
+            return [answer], {('tour', item['id']): item['title']}
     msgs = _consult_messages(message, known, history, image, today)
     found = {}
     prices = PriceEvidence()
+    quotes = {}
     budget_context = str(known.get('budget') or '') + '\n' + message
     price_retry = False
     compact_retry = False
@@ -569,6 +597,16 @@ async def _consult(message, known, history, on_chunk, image, today):
         msgs.append(reply)
         calls = getattr(reply, 'tool_calls', []) or []
         if not calls:
+            if quotes:
+                rendered = [render_quote(q, known.get('language')) for q in quotes.values()]
+                draft = ''.join(visible_parts).strip()
+                # Never mix a model-calculated amount into a server quote.
+                if draft and not re.search(r'\d|[$€₽₸£¥]', draft) and prices.accepts(draft):
+                    rendered.insert(0, draft)
+                answer = '\n\n'.join(rendered)
+                if live:
+                    await on_chunk(answer)
+                return [answer], found
             if not ''.join(visible_parts).strip():
                 raise AIError('ai_invalid_response', 'Gemini returned empty final response')
             if not prices.accepts(''.join(visible_parts), budget_context):
@@ -594,7 +632,7 @@ async def _consult(message, known, history, on_chunk, image, today):
         tool_calls_used += len(calls)
         if tool_calls_used > 8:
             raise AIError('ai_invalid_response', 'Agent exceeded tool call budget')
-        msgs += await _run_tools(calls, found, prices)
+        msgs += await _run_tools(calls, found, prices, quotes)
     raise AIError('ai_invalid_response', 'Agent exceeded maximum tool rounds')
 
 
