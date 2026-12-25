@@ -448,5 +448,8 @@ async def _reply(connection, message, image_id):
         try:
             await websocket.send_json({'type': 'typing', 'status': False})
         except (RuntimeError, WebSocketDisconnect):
-            return False
-    return True
+            # Preserve any cancellation or exception already unwinding the reply.
+            connected = False
+        else:
+            connected = True
+    return connected

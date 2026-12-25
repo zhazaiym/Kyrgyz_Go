@@ -1,5 +1,11 @@
 """The chat WebSocket streams the assistant reply piece by piece."""
 
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from fastapi import WebSocketDisconnect
+
 from ML.errors import AIError
 from mysite.api import chat_service
 from tests.test_chat_booking_flow import complete_state, start_chat
@@ -98,3 +104,29 @@ def test_error_withdraws_text_already_streamed(client, monkeypatch):
     assert next(event for event in events if event['type'] == 'error')['code'] == 'ai_blocked'
     assert shown_text(events) == ''
     assert 'Частичный ответ' not in history(client, token, session_id)
+
+
+def test_disconnect_during_typing_cleanup_preserves_cancellation(monkeypatch):
+    from mysite.api import chat_ws
+
+    async def cancelled(*args, **kwargs):
+        raise asyncio.CancelledError
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send_json(frame):
+        if frame == {'type': 'typing', 'status': False}:
+            raise WebSocketDisconnect(1001)
+
+    monkeypatch.setattr(chat_ws, 'process_message', cancelled)
+    connection = SimpleNamespace(
+        websocket=SimpleNamespace(send_json=send_json, receive=receive),
+        session_id='test-session',
+        client_id=1,
+        token='test-token',
+        network=None,
+        pending=[],
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(chat_ws._reply(connection, 'Есть туры?', None))
