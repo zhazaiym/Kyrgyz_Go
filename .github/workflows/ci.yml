@@ -46,9 +46,10 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg build-essential libjpeg-dev zlib1g-dev libtiff-dev libfreetype6-dev liblcms2-dev libwebp-dev libopenjp2-7-dev
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
+          python scripts/build_fixed_pillow.py --wheel-dir /tmp/kyrgyzgo-pillow-wheels
+          python -m pip install --find-links /tmp/kyrgyzgo-pillow-wheels -r requirements-dev.txt
 
       - name: Check Python syntax
         run: |
@@ -60,6 +61,8 @@ jobs:
           python -m scripts.format_code --check
 
       - name: Audit dependency vulnerabilities
+        env:
+          PIP_FIND_LINKS: /tmp/kyrgyzgo-pillow-wheels
         run: python -m pip_audit -r requirements.txt --progress-spinner off
 
       - name: Scan runtime security issues

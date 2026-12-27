@@ -37,17 +37,21 @@ Compose applies Alembic migrations on API startup. PostgreSQL is external to the
 
 ## Run locally without Docker
 
-Use Python 3.12 or newer and a reachable PostgreSQL database. Install dependencies, configure `.env`, apply migrations, and start Uvicorn:
+Use Python 3.12 or newer, a C compiler, the Pillow development libraries
+(JPEG, zlib, TIFF, FreeType, LCMS, WebP, and OpenJPEG), and a reachable
+PostgreSQL database. Build the pinned Pillow security fix before installing
+dependencies, configure `.env`, apply migrations, and start Uvicorn:
 
 ```powershell
-python -m pip install -r requirements.txt
+python scripts/build_fixed_pillow.py --wheel-dir .cache/pillow-wheels
+python -m pip install --find-links .cache/pillow-wheels -r requirements.txt
 python -m alembic upgrade head
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 ## Checks
 
-Install development dependencies with `python -m pip install -r requirements-dev.txt`. The full suite uses a disposable PostgreSQL service in Docker unless `TEST_DATABASE_URL` points to a dedicated test database with `CREATEDB` permission.
+Install development dependencies with `python -m pip install --find-links .cache/pillow-wheels -r requirements-dev.txt`. The full suite uses a disposable PostgreSQL service in Docker unless `TEST_DATABASE_URL` points to a dedicated test database with `CREATEDB` permission.
 
 ```powershell
 python -m scripts.run_tests -q

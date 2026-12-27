@@ -6,10 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt ./
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+COPY scripts/build_fixed_pillow.py ./scripts/build_fixed_pillow.py
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg build-essential libjpeg-dev zlib1g-dev libtiff-dev \
+        libfreetype6-dev liblcms2-dev libwebp-dev libopenjp2-7-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir --upgrade "pip>=26.2" \
-    && python -m pip install --no-cache-dir -r requirements.txt \
+    && python scripts/build_fixed_pillow.py --wheel-dir /tmp/kyrgyzgo-pillow-wheels \
+    && python -m pip install --no-cache-dir --find-links /tmp/kyrgyzgo-pillow-wheels -r requirements.txt \
+    && rm -rf /tmp/kyrgyzgo-pillow-wheels \
     && groupadd --system app \
     && useradd --system --gid app --home-dir /app app \
     && mkdir /app/media \
