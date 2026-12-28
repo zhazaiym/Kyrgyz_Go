@@ -198,6 +198,31 @@ def test_consultation_draft_does_not_request_booking_contact_details(monkeypatch
     assert intent is False
 
 
+def test_repeated_contact_request_falls_back_to_consultation_without_submitting(monkeypatch):
+    agent = runtime(
+        monkeypatch,
+        iter(
+            [
+                AIMessageChunk(content='Tell me your name and phone number to plan the trip.'),
+                AIMessageChunk(content='Please provide your name and phone number.'),
+            ]
+        ),
+    )
+    answer, _, intent = asyncio.run(
+        agent.respond('What information do you need to plan a trip?', {'language': 'en'}, [])
+    )
+    assert 'destination or interests' in answer
+    assert 'only need your name and phone if you explicitly ask' in answer
+    assert intent is False
+
+
+def test_explicit_booking_request_may_collect_contact_details():
+    agent = importlib.import_module('ML.agent')
+    assert not agent._unrequested_booking_pitch(
+        'Please book the tour', 'I need your name and phone number.'
+    )
+
+
 @pytest.mark.parametrize(
     ('language', 'answer'),
     [
