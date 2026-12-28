@@ -467,9 +467,7 @@ def _unrequested_booking_pitch(message, answer):
     if explicit:
         return False
     asks_contact = bool(re.search(r'\b(?:name|phone|telephone|имя|телефон)\b', answer))
-    mentions_request = bool(
-        re.search(r'\b(?:request|booking|заявк\w*|оформлен\w*)\b', answer)
-    )
+    mentions_request = bool(re.search(r'\b(?:request|booking|заявк\w*|оформлен\w*)\b', answer))
     return asks_contact and mentions_request
 
 

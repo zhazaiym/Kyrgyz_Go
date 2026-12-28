@@ -369,9 +369,7 @@ def search_catalogue(
             if country_variants:
                 Country = app.models.Country
                 country_text = _normalized_sql(
-                    func.concat_ws(
-                        ' | ', Country.name, _translation_values(Country.translations)
-                    )
+                    func.concat_ws(' | ', Country.name, _translation_values(Country.translations))
                 )
                 query = query.filter(
                     _search_score(country_text, country_variants) >= SEARCH_SIMILARITY

@@ -213,9 +213,13 @@ def test_extracted_corrections_preserve_other_preferences_in_each_language(
 ):
     from ML.schemas import Changes
 
+    replies = [AIMessageChunk(content=answer)]
+    if language in {'en', 'de'}:
+        # The user's actual message is Russian; the generated draft must be retried.
+        replies.append(AIMessageChunk(content='Какие даты?'))
     agent = runtime(
         monkeypatch,
-        iter([AIMessageChunk(content=answer)]),
+        iter(replies),
         Changes(language=language, people_count=4, clear_fields=['email']),
     )
     original = {
