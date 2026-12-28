@@ -459,16 +459,52 @@ def _language_mismatch(text, language):
 
 
 def _unrequested_booking_pitch(message, answer):
-    request = message.casefold()
     answer = answer.casefold()
-    explicit = re.search(
-        r'\b(?:book|reserve|submit|send|оформ\w*|заброниру\w*|переда\w*)\b', request
-    )
-    if explicit:
+    if _explicit_booking_request(message):
         return False
     asks_contact = bool(re.search(r'\b(?:name|phone|telephone|имя|телефон)\b', answer))
-    mentions_request = bool(re.search(r'\b(?:request|booking|заявк\w*|оформлен\w*)\b', answer))
-    return asks_contact and mentions_request
+    return asks_contact
+
+
+def _explicit_booking_request(message):
+    return bool(
+        re.search(
+            r'\b(?:book(?:ing)?|reserve\w*|submit\w*|send\w*|arrange\w*|'
+            r'оформ\w*|заброниру\w*|переда\w*)\b',
+            message.casefold(),
+        )
+    )
+
+
+def _safe_consultation_fallback(language):
+    return {
+        'ru': (
+            'Для подбора поездки достаточно указать направление или интересы, примерные даты, '
+            'число путешественников, бюджет и желаемый темп. Имя и телефон понадобятся только '
+            'если вы сами попросите передать заявку менеджеру.'
+        ),
+        'ky': (
+            'Сапар тандоо үчүн багытты же кызыкчылыктарды, болжолдуу даталарды, саякатчылардын '
+            'санын, бюджетти жана каалаган темпти айтыңыз. Аты-жөнүңүз менен телефонуңузду '
+            'арызды менеджерге жөнөтүүнү өзүңүз сураганда гана сурайм.'
+        ),
+        'en': (
+            'To compare trip options, share your destination or interests, approximate dates, '
+            'group size, budget and preferred pace. I only need your name and phone if you '
+            'explicitly ask me to send a request to a manager.'
+        ),
+        'de': (
+            'Für den Vergleich von Reisen genügen Reiseziel oder Interessen, ungefähre Termine, '
+            'Gruppengröße, Budget und gewünschtes Tempo. Name und Telefonnummer brauche ich nur, '
+            'wenn Sie ausdrücklich eine Anfrage an einen Manager senden lassen möchten.'
+        ),
+        'zh': (
+            '比较行程时，请告诉我目的地或兴趣、预计日期、出行人数、预算和偏好的节奏。'
+            '只有您明确要求将咨询转交经理时，我才需要姓名和电话。'
+        ),
+    }.get(
+        language, 'Для консультации укажите направление, примерные даты и число путешественников.'
+    )
 
 
 def _catalogue_records(result):
@@ -652,15 +688,17 @@ async def _consult(message, known, history, on_chunk, image, today):
         calls = getattr(reply, 'tool_calls', []) or []
         if not calls:
             draft = ''.join(visible_parts).strip()
-            if not output_retry and (
-                _language_mismatch(draft, expected_language)
-                or _unrequested_booking_pitch(message, draft)
-            ):
-                output_retry = True
-                if live:
-                    await on_chunk.reset()
-                msgs.append(SystemMessage(content=OUTPUT_CORRECTION_PROMPT))
-                continue
+            mismatch = _language_mismatch(draft, expected_language)
+            booking_pitch = _unrequested_booking_pitch(message, draft)
+            if mismatch or booking_pitch:
+                if not output_retry:
+                    output_retry = True
+                    if live:
+                        await on_chunk.reset()
+                    msgs.append(SystemMessage(content=OUTPUT_CORRECTION_PROMPT))
+                    continue
+                draft = _safe_consultation_fallback(expected_language)
+                visible_parts = [draft]
             if quotes:
                 rendered = [render_quote(q, known.get('language')) for q in quotes.values()]
                 draft = ''.join(visible_parts).strip()
