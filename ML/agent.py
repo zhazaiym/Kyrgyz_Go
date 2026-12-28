@@ -49,6 +49,12 @@ COMPACT_RETRY_PROMPT = (
     'Используй только проверенные факты, не повторяй вступление. '
     'Если вся программа не помещается, предложи продолжить её отдельно.'
 )
+OUTPUT_CORRECTION_PROMPT = (
+    'Исправь предыдущий черновик. Соблюдай язык ответа и правила консультации из системной '
+    'инструкции. Переведи все пояснения целиком на требуемый язык, не смешивай языки. '
+    'Не начинай оформление и не запрашивай имя или телефон, если клиент явно не просил оформить '
+    'или передать заявку. Сохрани проверенные факты и ответь на исходный вопрос.'
+)
 extractor = LazyClient('extractor')
 agent_llm = LazyClient('agent_llm')
 tool_map = {t.name: t for t in READ_TOOLS}
@@ -423,6 +429,48 @@ def _reply_truncated(reply):
     return False
 
 
+def _requested_language(message, known):
+    """Honor an explicit language request even when stored chat language is stale."""
+    text = message.casefold()
+    explicit = (
+        (r'\b(?:english|английск\w*)\b', 'en'),
+        (r'\b(?:russian|русск\w*)\b', 'ru'),
+        (r'\b(?:kyrgyz|кыргызск\w*)\b', 'ky'),
+        (r'\b(?:german|deutsch|немецк\w*)\b', 'de'),
+        (r'(?:chinese|中文|китайск\w*)', 'zh'),
+    )
+    for pattern, language in explicit:
+        if re.search(pattern, text):
+            return language
+    return known.get('language')
+
+
+def _language_mismatch(text, language):
+    if language not in {'ru', 'ky', 'en', 'de'}:
+        return False
+    letters = [char for char in text if char.isalpha()]
+    cyrillic = sum('\u0400' <= char <= '\u052f' for char in letters)
+    latin = sum('a' <= char.casefold() <= 'z' for char in letters)
+    total = cyrillic + latin
+    if total < 12:
+        return False
+    share = cyrillic / total
+    return share > 0.2 if language in {'en', 'de'} else (1 - share) > 0.45
+
+
+def _unrequested_booking_pitch(message, answer):
+    request = message.casefold()
+    answer = answer.casefold()
+    explicit = re.search(
+        r'\b(?:book|reserve|submit|send|оформ\w*|заброниру\w*|переда\w*)\b', request
+    )
+    if explicit:
+        return False
+    asks_contact = bool(re.search(r'\b(?:name|phone|telephone|имя|телефон)\b', answer))
+    mentions_request = bool(re.search(r'\b(?:request|booking|заявк\w*|оформлен\w*)\b', answer))
+    return asks_contact and mentions_request
+
+
 def _catalogue_records(result):
     """(kind, id) -> title for each catalogue record in a tool result."""
     rows = result.get('items') if isinstance(result, dict) else None
@@ -570,6 +618,8 @@ async def _consult(message, known, history, on_chunk, image, today):
     budget_context = str(known.get('budget') or '') + '\n' + message
     price_retry = False
     compact_retry = False
+    output_retry = False
+    expected_language = _requested_language(message, known)
     tool_calls_used = 0
     # A photo turn may need several searches before reading the matching item.
     for _ in range(7 if image is not None else 5):
@@ -577,7 +627,11 @@ async def _consult(message, known, history, on_chunk, image, today):
         # After catalogue lookup a price check can replace the entire draft.
         # Keep it private until verified, including text preceding the first digit.
         buffered = bool(found) or price_retry
-        release = _Release(on_chunk, prices, budget_context) if live and not buffered else None
+        release = (
+            _Release(on_chunk, prices, budget_context)
+            if live and not buffered and expected_language is None
+            else None
+        )
 
         async def emit(text, parts=visible_parts, release=release):
             if text:
@@ -597,6 +651,16 @@ async def _consult(message, known, history, on_chunk, image, today):
         msgs.append(reply)
         calls = getattr(reply, 'tool_calls', []) or []
         if not calls:
+            draft = ''.join(visible_parts).strip()
+            if not output_retry and (
+                _language_mismatch(draft, expected_language)
+                or _unrequested_booking_pitch(message, draft)
+            ):
+                output_retry = True
+                if live:
+                    await on_chunk.reset()
+                msgs.append(SystemMessage(content=OUTPUT_CORRECTION_PROMPT))
+                continue
             if quotes:
                 rendered = [render_quote(q, known.get('language')) for q in quotes.values()]
                 draft = ''.join(visible_parts).strip()
@@ -607,7 +671,7 @@ async def _consult(message, known, history, on_chunk, image, today):
                 if live:
                     await on_chunk(answer)
                 return [answer], found
-            if not ''.join(visible_parts).strip():
+            if not draft:
                 raise AIError('ai_invalid_response', 'Gemini returned empty final response')
             if not prices.accepts(''.join(visible_parts), budget_context):
                 if live:

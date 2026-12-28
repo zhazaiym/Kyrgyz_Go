@@ -161,6 +161,43 @@ def test_success_preserves_language_preferences_and_does_not_mutate_input(monkey
     assert intent is False
 
 
+def test_explicit_english_request_retries_a_mixed_language_draft(monkeypatch):
+    agent = runtime(
+        monkeypatch,
+        iter(
+            [
+                AIMessageChunk(content='Yes, I can help. Сколько человек едет?'),
+                AIMessageChunk(content='Yes, I can help. How many people are travelling?'),
+            ]
+        ),
+    )
+    answer, _, _ = asyncio.run(
+        agent.respond('Please answer only in English. How can you help?', {'language': 'ru'}, [])
+    )
+    assert answer == 'Yes, I can help. How many people are travelling?'
+
+
+def test_consultation_draft_does_not_request_booking_contact_details(monkeypatch):
+    agent = runtime(
+        monkeypatch,
+        iter(
+            [
+                AIMessageChunk(
+                    content='To finalize your request, tell me your name and phone number.'
+                ),
+                AIMessageChunk(
+                    content='I can help compare routes, duration, budget and travel pace.'
+                ),
+            ]
+        ),
+    )
+    answer, _, intent = asyncio.run(
+        agent.respond('What information do you need to plan a trip?', {'language': 'en'}, [])
+    )
+    assert answer == 'I can help compare routes, duration, budget and travel pace.'
+    assert intent is False
+
+
 @pytest.mark.parametrize(
     ('language', 'answer'),
     [
@@ -176,9 +213,13 @@ def test_extracted_corrections_preserve_other_preferences_in_each_language(
 ):
     from ML.schemas import Changes
 
+    replies = [AIMessageChunk(content=answer)]
+    if language in {'en', 'de'}:
+        # The user's actual message is Russian; the generated draft must be retried.
+        replies.append(AIMessageChunk(content='Какие даты?'))
     agent = runtime(
         monkeypatch,
-        iter([AIMessageChunk(content=answer)]),
+        iter(replies),
         Changes(language=language, people_count=4, clear_fields=['email']),
     )
     original = {
