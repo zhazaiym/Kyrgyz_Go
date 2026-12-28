@@ -329,12 +329,21 @@ def _capacity_filter(kind, model, people_count):
 def search_catalogue(
     kind: CatalogueKind | None = None,
     destination: str | None = None,
+    country: str | None = None,
     people_count: int | None = None,
     duration_days: int | None = None,
     min_duration_days: int | None = None,
     max_duration_days: int | None = None,
 ) -> dict:
-    """Search the active catalogue: tours (tour), helicopter tours (helicopter_tour) and trekking. Omit kind for all kinds and omit filters for initial recommendations. destination matches names, descriptions and places. duration_days is exact; min/max_duration_days set a flexible range (up to a week: max_duration_days=7). Day filters do not apply to helicopter tours, which last minutes. Returns items (kind + id identify a record), total and has_more. Not live availability."""
+    """Search active tours, helicopter tours and trekking.
+
+    Omit kind for all kinds and filters for initial recommendations. destination
+    matches names, descriptions and places. country filters tours by their country
+    record (including stored translations); non-tour kinds are excluded when country
+    is set. duration_days is exact; min/max_duration_days set a flexible range. Day
+    filters do not apply to helicopter tours, which last minutes. Returns items
+    (kind + id identify a record), total and has_more. Not live availability.
+    """
     numbers = (people_count, duration_days, min_duration_days, max_duration_days)
     if any(value is not None and value <= 0 for value in numbers):
         return _empty_catalogue()
@@ -347,13 +356,26 @@ def search_catalogue(
 
     kinds = _catalogue_kinds()
     variants = _search_variants(destination) if destination and destination.strip() else None
-    if variants == {}:
+    country_variants = _search_variants(country) if country and country.strip() else None
+    if variants == {} or country_variants == {}:
         return _empty_catalogue()
     ranked, total = [], 0
     with SessionLocal() as db:
         for position, name in enumerate([kind] if kind else CATALOGUE_KINDS):
+            if country_variants and name != 'tour':
+                continue
             model, serialize = kinds[name]
             query = _catalogue_query(db, name, model)
+            if country_variants:
+                Country = app.models.Country
+                country_text = _normalized_sql(
+                    func.concat_ws(
+                        ' | ', Country.name, _translation_values(Country.translations)
+                    )
+                )
+                query = query.filter(
+                    _search_score(country_text, country_variants) >= SEARCH_SIMILARITY
+                )
             if people_count is not None:
                 query = query.filter(_capacity_filter(name, model, people_count))
             if name != 'helicopter_tour':

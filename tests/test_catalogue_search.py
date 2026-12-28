@@ -145,6 +145,45 @@ def test_country_name_is_searched(catalogue):
     assert _found('Uzbekistan') == [('tour', identity)]
 
 
+def test_country_filter_returns_only_tours_from_that_country(catalogue):
+    sessions, _ = catalogue
+    with sessions() as db:
+        kyrgyz = Tour(
+            title='Сон-Куль: ночь в юрте',
+            price=320,
+            duration_days=3,
+            country=Country(name='Кыргызстан'),
+        )
+        uzbek = Tour(
+            title='Самарканд и Бухара',
+            price=310,
+            duration_days=3,
+            country=Country(name='Узбекистан'),
+        )
+        no_country = Tour(title='Горный маршрут', price=300, duration_days=3)
+        db.add_all([kyrgyz, uzbek, no_country])
+        db.commit()
+        kyrgyz_id = kyrgyz.id
+
+    result = tools.search_catalogue.invoke(
+        {'kind': 'tour', 'country': 'Кыргызстан', 'min_duration_days': 3, 'max_duration_days': 4}
+    )
+    assert result['total'] == 1
+    assert [item['id'] for item in result['items']] == [kyrgyz_id]
+
+
+def test_country_filter_excludes_non_tour_kinds(catalogue):
+    sessions, _ = catalogue
+    with sessions() as db:
+        db.add(Trekking(title='Треккинг по горам', price=100, duration_days=3))
+        db.commit()
+    assert tools.search_catalogue.invoke({'country': 'Кыргызстан'}) == {
+        'items': [],
+        'total': 0,
+        'has_more': False,
+    }
+
+
 def test_filters_still_apply_to_destination_matches(places):
     assert _found('Issyk-Kul', duration_days=3) == []
     assert _found('Issyk-Kul', kind='trekking') == []
